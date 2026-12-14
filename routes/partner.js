@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
 import { Meal } from "../models/Meal.js";
@@ -24,10 +25,19 @@ const auth = async (req, res, next) => {
   }
 };
 
-// Generate a unique pair code for the current user
+// Karışmayan karakterler (0/O, 1/I/L yok)
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const randomCode = () =>
+  Array.from({ length: 6 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join("");
+
+// Kullanıcının kalıcı eşleşme kodu. Varsa AYNI kodu döner; önceden paylaşılan
+// davetler geçersiz olmaz. Yalnızca kod yoksa yenisi üretilir.
 router.post("/generate-code", auth, async (req, res) => {
   try {
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    if (req.user.pairCode) return res.json({ code: req.user.pairCode });
+
+    let code = randomCode();
+    for (let i = 0; i < 5 && (await User.exists({ pairCode: code })); i++) code = randomCode();
     req.user.pairCode = code;
     await req.user.save();
     res.json({ code });
