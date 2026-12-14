@@ -143,6 +143,14 @@ RETURN ONLY JSON:
 
 const MEAL_TYPES = ["breakfast", "lunch", "snack", "dinner"];
 
+// İstemcinin yerel günü ("YYYY-MM-DD"). Sunucu UTC'de çalıştığı için gece yarısı
+// civarında UTC tarihi kullanıcının gününden farklı olabiliyor; istemci gönderirse onu kullan.
+function clientDay(req) {
+  const d = (req.body && req.body.date) || (req.query && req.query.date);
+  if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  return new Date().toISOString().split("T")[0];
+}
+
 // Son N günde önerilen öğün isimlerini toplar (tekrar önlemek için)
 async function recentMealNames(userId, excludeDate = null, days = 7) {
   const since = new Date();
@@ -175,7 +183,7 @@ const MEAL_RATIOS = { breakfast: 0.25, lunch: 0.35, snack: 0.10, dinner: 0.30 };
 router.get("/daily-suggestion", authMiddleware, async (req, res) => {
   try {
     const language = req.query.language || "en";
-    const today = new Date().toISOString().split("T")[0];
+    const today = clientDay(req);
 
     // Bugün için kayıt zaten var mı?
     let doc = await DailySuggestion.findOne({ userId: req.userId, date: today });
@@ -233,7 +241,7 @@ router.post("/daily-suggestion/confirm", authMiddleware, async (req, res) => {
       return res.status(400).json({ error: "Geçersiz öğün tipi" });
     }
 
-    const today = new Date().toISOString().split("T")[0];
+    const today = clientDay(req);
     const doc = await DailySuggestion.findOne({ userId: req.userId, date: today });
     if (!doc) return res.status(404).json({ error: "Bugün için öneri bulunamadı" });
 
@@ -242,10 +250,10 @@ router.post("/daily-suggestion/confirm", authMiddleware, async (req, res) => {
       return res.json({ success: true, alreadyConfirmed: true });
     }
 
-    const todayDate = new Date().toISOString().split("T")[0];
+    const todayDate = today;
 
     // Meals koleksiyonuna logla
-    await Meal.create({
+    const created = await Meal.create({
       userId: req.userId,
       image: "ai-suggestion",
       date: todayDate,
@@ -270,7 +278,7 @@ router.post("/daily-suggestion/confirm", authMiddleware, async (req, res) => {
     doc.markModified(mealType);
     await doc.save();
 
-    return res.json({ success: true });
+    return res.json({ success: true, meal: created });
   } catch (err) {
     console.error("daily-suggestion confirm error:", err);
     return res.status(500).json({ error: "Onaylanamadı" });
@@ -289,7 +297,7 @@ router.post("/daily-suggestion/swap", authMiddleware, async (req, res) => {
       return res.status(400).json({ error: "Geçersiz öğün tipi" });
     }
 
-    const today = new Date().toISOString().split("T")[0];
+    const today = clientDay(req);
     const doc = await DailySuggestion.findOne({ userId: req.userId, date: today });
     if (!doc) return res.status(404).json({ error: "Bugün için öneri bulunamadı" });
 
@@ -324,7 +332,7 @@ router.post("/daily-suggestion/regenerate", authMiddleware, async (req, res) => 
   try {
     const { language = "en", dietMode = "normal" } = req.body;
     let targetCal = req.body.targetCal ? parseInt(req.body.targetCal, 10) : 0;
-    const today = new Date().toISOString().split("T")[0];
+    const today = clientDay(req);
 
     if (!targetCal || isNaN(targetCal)) {
       const user = await User.findById(req.userId);
