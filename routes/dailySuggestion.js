@@ -199,6 +199,9 @@ router.get("/daily-suggestion", authMiddleware, async (req, res) => {
       return res.json({ suggestion: doc, cached: true });
     }
 
+    // peek=1: sadece var olanı döndür, yenisini üretme
+    if (req.query.peek === "1") return res.json({ suggestion: null });
+
     // Kalori hedefi: frontend'den gelen manuel hedef veya TDEE hesabı
     let targetCal = req.query.targetCal ? parseInt(req.query.targetCal, 10) : 0;
     if (!targetCal || isNaN(targetCal)) {
