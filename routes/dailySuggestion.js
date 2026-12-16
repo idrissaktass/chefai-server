@@ -288,7 +288,8 @@ router.post("/daily-suggestion/confirm", authMiddleware, async (req, res) => {
     // Meals koleksiyonuna logla
     const created = await Meal.create({
       userId: req.userId,
-      image: "ai-suggestion",
+      // Önerinin görseli varsa (katalog/Pixabay adresi) meal log'da da görünsün; yoksa eski işaret
+      image: meal.imageUrl || "ai-suggestion",
       date: todayDate,
       foods: [{
         name: meal.name_en || meal.name_tr,
