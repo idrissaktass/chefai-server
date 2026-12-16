@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
 import { Meal } from "../models/Meal.js";
 import { DailySuggestion } from "../models/DailySuggestion.js";
-import { searchFoodImage } from "./recipe.js";
+import { findFoodImage } from "./recipe.js";
 
 const router = Router();
 
@@ -46,7 +46,8 @@ function calcTDEE(user) {
 // ── Öğün görselleri (Pixabay stok fotoğraf) ────────────────────────────────
 const IMAGE_QUERY_RULE =
   '- imageQuery: 1-3 word English name of the MAIN dish, as you would type it into a stock photo site ' +
-  '(e.g. "avocado toast", "chicken salad", "oatmeal", "salmon"). No amounts, no adjectives like "healthy", no side items.';
+  '(e.g. "stuffed peppers", "avocado toast", "chicken salad", "oatmeal", "salmon"). Use the most common, ' +
+  'widely known name of the dish. No amounts, no adjectives like "healthy", no side items.';
 
 // imageQuery yoksa (eski kayıtlar) İngilizce isimden sade bir arama terimi çıkar:
 // "Grilled Chicken (150g) with Rice + Salad" → "Grilled Chicken"
@@ -67,20 +68,13 @@ async function findMealImage(meal) {
   const query = (meal?.imageQuery || "").trim() || fallbackImageQuery(meal?.name_en);
   if (!query) return "";
 
-  const words = query.split(/\s+/);
-  // Çok kelimeli aramada sonuç yoksa ilk kelimeyi atıp bir kez daha dene: "spicy lentil soup" → "lentil soup"
-  const attempts = words.length > 1 ? [query, words.slice(1).join(" ")] : [query];
-
-  for (const q of attempts) {
-    try {
-      const url = await searchFoodImage(q);
-      if (url) return url;
-    } catch (err) {
-      console.log("Meal image search failed:", q, err.message);
-      return "";
-    }
+  try {
+    // Etiketlere göre alaka kontrolü yapar; uygun fotoğraf yoksa null döner
+    return (await findFoodImage(query)) || "";
+  } catch (err) {
+    console.log("Meal image search failed:", query, err.message);
+    return "";
   }
-  return "";
 }
 
 // Verilen öğünlerden görseli olmayanlara paralel olarak görsel ekler (nesneleri yerinde değiştirir).
