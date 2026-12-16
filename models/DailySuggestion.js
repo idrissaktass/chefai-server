@@ -10,9 +10,9 @@ const mealSuggestionSchema = new mongoose.Schema(
     carbs:   { type: Number, default: 0 },
     fat:     { type: Number, default: 0 },
     confirmed: { type: Boolean, default: false },
-    // Stok fotoğraf araması için kısa İngilizce yemek adı (AI üretir)
-    imageQuery: { type: String },
-    // Pixabay görseli. Varsayılanı yok: undefined = henüz aranmadı, "" = arandı ama bulunamadı
+    // utils/mealImageCatalog.js anahtarı (AI seçer); "none" = uygun görsel yok
+    imageKey: { type: String },
+    // Görselin tam adresi. Eski kayıtlarda Pixabay adresi olabilir; "" = görsel yok
     imageUrl: { type: String },
   },
   { _id: false }

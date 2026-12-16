@@ -1,6 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
+import path from "path";
 import { connectDB } from "./config/db.js";
 
 import { recipeRoute } from "./routes/recipe.js";
@@ -21,6 +22,13 @@ connectDB();
 const app = express();
 app.use(cors());
 
+// Günlük plan öğün görselleri (utils/mealImageCatalog.js). Log middleware'inden önce: her görsel isteği log'a düşmesin.
+// Dosya adları sabit ve içerik değişmez → uzun önbellek
+app.use(
+  "/meal-images",
+  express.static(path.join(process.cwd(), "public", "meal-images"), { maxAge: "30d", immutable: true })
+);
+
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
@@ -39,6 +47,7 @@ app.use((req, res, next) => {
   }
   next();
 });
+
 app.use("/api/auth", authRoute);
 app.use("/api", recipeRoute);
 app.use("/api", savedRecipeRoute);

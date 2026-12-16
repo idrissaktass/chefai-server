@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
 import { Meal } from "../models/Meal.js";
 import { DailySuggestion } from "../models/DailySuggestion.js";
-import { findFoodImage } from "./recipe.js";
+import { MEAL_IMAGE_KEYS } from "../utils/mealImageCatalog.js";
 
 const router = Router();
 
@@ -43,53 +43,30 @@ function calcTDEE(user) {
   return Math.round(tdee);
 }
 
-// ── Öğün görselleri (Pixabay stok fotoğraf) ────────────────────────────────
-const IMAGE_QUERY_RULE =
-  '- imageQuery: 1-3 word English name of the MAIN dish, as you would type it into a stock photo site ' +
-  '(e.g. "stuffed peppers", "avocado toast", "chicken salad", "oatmeal", "salmon"). Use the most common, ' +
-  'widely known name of the dish. No amounts, no adjectives like "healthy", no side items.';
+// ── Öğün görselleri (sabit AI görsel kataloğu) ─────────────────────────────
+// GPT öğünü üretirken katalogdan en yakın görselin anahtarını seçer; görseller bu sunucudan
+// /meal-images/<key>.jpg olarak sunulur (server.js). Uygun görsel yoksa "none" → kart görselsiz.
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "https://chefai-server.onrender.com").replace(/\/$/, "");
 
-// imageQuery yoksa (eski kayıtlar) İngilizce isimden sade bir arama terimi çıkar:
-// "Grilled Chicken (150g) with Rice + Salad" → "Grilled Chicken"
-function fallbackImageQuery(nameEn = "") {
-  return nameEn
-    .replace(/\(.*?\)/g, " ")
-    .split(/\+|,|&| with | and /i)[0]
-    .replace(/[^a-zA-Z\s-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .slice(0, 3)
-    .join(" ");
+const IMAGE_KEY_RULE =
+  '- imageKey: choose the ONE key from the list below whose photo best shows this meal\'s MAIN dish ' +
+  '(same kind of dish; side items, sauces and small ingredient differences do not matter, e.g. a coconut tofu curry → tofu_curry). ' +
+  'Use "none" only if the dish type is not in the list at all. Never invent keys.\n' +
+  `  Keys: ${[...MEAL_IMAGE_KEYS].join(", ")}`;
+
+// GPT'nin seçtiği anahtarı doğrular, öğüne imageKey ve imageUrl yazar (nesneyi yerinde değiştirir)
+function applyMealImage(meal) {
+  if (!meal) return meal;
+  const key = typeof meal.imageKey === "string" ? meal.imageKey.trim().toLowerCase() : "";
+  const valid = MEAL_IMAGE_KEYS.has(key);
+  meal.imageKey = valid ? key : "none";
+  meal.imageUrl = valid ? `${PUBLIC_BASE_URL}/meal-images/${key}.jpg` : "";
+  return meal;
 }
 
-// Öğün için görsel arar. Bulamazsa "" döner (tekrar aranmasın diye), hata fırlatmaz.
-async function findMealImage(meal) {
-  const query = (meal?.imageQuery || "").trim() || fallbackImageQuery(meal?.name_en);
-  if (!query) return "";
-
-  try {
-    // Etiketlere göre alaka kontrolü yapar; uygun fotoğraf yoksa null döner
-    return (await findFoodImage(query)) || "";
-  } catch (err) {
-    console.log("Meal image search failed:", query, err.message);
-    return "";
-  }
-}
-
-// Verilen öğünlerden görseli olmayanlara paralel olarak görsel ekler (nesneleri yerinde değiştirir).
-// Döndürdüğü liste, görseli yeni eklenen öğün tiplerini verir.
-async function attachMealImages(meals, types = MEAL_TYPES) {
-  const changed = [];
-  await Promise.all(
-    types.map(async (type) => {
-      const meal = meals?.[type];
-      if (!meal?.name_en || meal.imageUrl !== undefined) return;
-      meal.imageUrl = await findMealImage(meal);
-      changed.push(type);
-    })
-  );
-  return changed;
+function applyMealImages(meals) {
+  for (const type of MEAL_TYPES) if (meals?.[type]) applyMealImage(meals[type]);
+  return meals;
 }
 
 // ── AI ile 4 öğün üret ─────────────────────────────────────────────────────
@@ -136,14 +113,14 @@ LANGUAGE RULES:
 - name_fr: always in French
 - name_es: always in Spanish
 - portion: short human-readable description in English showing actual amounts (e.g. "5 eggs + 30g feta + 2 toast + ½ avocado"). Max 80 chars.
-${IMAGE_QUERY_RULE}
+${IMAGE_KEY_RULE}
 
 RETURN ONLY JSON:
 {
-  "breakfast": { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageQuery": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
-  "lunch":     { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageQuery": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
-  "snack":     { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageQuery": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
-  "dinner":    { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageQuery": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 }
+  "breakfast": { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageKey": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
+  "lunch":     { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageKey": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
+  "snack":     { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageKey": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 },
+  "dinner":    { "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageKey": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 }
 }
 `;
 
@@ -178,10 +155,10 @@ LANGUAGE RULES:
 - name_fr: always in French
 - name_es: always in Spanish
 - portion: short human-readable portion in English (e.g. "150g chicken + 80g rice"). Max 60 chars.
-${IMAGE_QUERY_RULE}
+${IMAGE_KEY_RULE}
 
 RETURN ONLY JSON:
-{ "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageQuery": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 }
+{ "name_en": "", "name_tr": "", "name_de": "", "name_fr": "", "name_es": "", "portion": "", "imageKey": "", "cal": 0, "protein": 0, "carbs": 0, "fat": 0 }
 `;
 
   const completion = await client.chat.completions.create({
@@ -240,19 +217,14 @@ router.get("/daily-suggestion", authMiddleware, async (req, res) => {
     // Bugün için kayıt zaten var mı?
     let doc = await DailySuggestion.findOne({ userId: req.userId, date: today });
     if (doc) {
-      let dirty = false;
       // Eski kayıt snack içermiyorsa ekle
       if (!doc.snack || !doc.snack.name_en) {
         const snackCal = Math.round(doc.targetCal * 0.10);
-        const snackMeal = await generateOneMeal({ mealType: "snack", targetCal: snackCal, language });
+        const snackMeal = applyMealImage(await generateOneMeal({ mealType: "snack", targetCal: snackCal, language }));
         doc.snack = { ...snackMeal, confirmed: false };
         doc.markModified("snack");
-        dirty = true;
+        await doc.save();
       }
-      // Görsel özelliğinden önce oluşturulmuş kayıtlara görsel ekle (her kayıt için bir kez)
-      const withNewImages = await attachMealImages(doc);
-      withNewImages.forEach((type) => doc.markModified(type));
-      if (dirty || withNewImages.length) await doc.save();
       return res.json({ suggestion: doc, cached: true });
     }
 
@@ -271,7 +243,7 @@ router.get("/daily-suggestion", authMiddleware, async (req, res) => {
 
     // AI ile üret
     const meals = await generateMeals({ targetCal, language, excludeNames });
-    await attachMealImages(meals);
+    applyMealImages(meals);
 
     doc = await DailySuggestion.create({
       userId: req.userId,
@@ -372,7 +344,7 @@ router.post("/daily-suggestion/swap", authMiddleware, async (req, res) => {
     const excludeNames = [...new Set([currentName, ...recentNames])].filter(Boolean).join(", ");
 
     const newMeal = await generateOneMeal({ mealType, targetCal: mealTargetCal, language, excludeName: excludeNames });
-    newMeal.imageUrl = await findMealImage(newMeal);
+    applyMealImage(newMeal);
 
     doc[mealType] = { ...newMeal, confirmed: false };
     doc.markModified(mealType);
@@ -405,7 +377,7 @@ router.post("/daily-suggestion/regenerate", authMiddleware, async (req, res) => 
     const excludeNames = await recentMealNames(req.userId);
 
     const meals = await generateMeals({ targetCal, language, excludeNames, dietMode });
-    await attachMealImages(meals);
+    applyMealImages(meals);
 
     const doc = await DailySuggestion.findOneAndUpdate(
       { userId: req.userId, date: today },
